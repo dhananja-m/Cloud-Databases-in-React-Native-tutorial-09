@@ -1,98 +1,669 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  addItem,
+  deleteItem,
+  ItemStatus,
+  LostFoundItem,
+  subscribeToItems,
+  toggleItemStatus,
+  updateItem,
+} from "../../services/itemService";
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+type FilterOption = "All" | ItemStatus;
 
 export default function HomeScreen() {
+  const [items, setItems] = useState<LostFoundItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [filter, setFilter] = useState<FilterOption>("All");
+
+  const [modalVisible, setModalVisible] = useState<boolean>(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [title, setTitle] = useState<string>("");
+  const [location, setLocation] = useState<string>("");
+  const [contact, setContact] = useState<string>("");
+  const [status, setStatus] = useState<ItemStatus>("Lost");
+  const [submitting, setSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToItems(
+      (data) => {
+        setItems(data);
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Firestore Listener Error:", error);
+        Alert.alert("Connection Error", "Could not sync with Firebase.");
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  const filteredItems = useMemo(() => {
+    if (filter === "All") return items;
+    return items.filter((item) => item.status === filter);
+  }, [items, filter]);
+
+  const lostCount = items.filter((i) => i.status === "Lost").length;
+  const foundCount = items.filter((i) => i.status === "Found").length;
+
+  const openCreateModal = () => {
+    setEditingId(null);
+    setTitle("");
+    setLocation("");
+    setContact("");
+    setStatus("Lost");
+    setModalVisible(true);
+  };
+
+  const openEditModal = (item: LostFoundItem) => {
+    setEditingId(item.id);
+    setTitle(item.title);
+    setLocation(item.location);
+    setContact(item.contact);
+    setStatus(item.status);
+    setModalVisible(true);
+  };
+
+  const handleSave = async () => {
+    if (!title.trim() || !location.trim() || !contact.trim()) {
+      Alert.alert("Missing Fields", "Please fill in all fields before saving.");
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      if (editingId) {
+        await updateItem(editingId, { title, location, contact, status });
+      } else {
+        await addItem({ title, location, contact, status });
+      }
+      setModalVisible(false);
+    } catch (error) {
+      console.error("Save Error:", error);
+      Alert.alert("Error", "Failed to save item to Firebase.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (item: LostFoundItem) => {
+    try {
+      await toggleItemStatus(item.id, item.status);
+    } catch (error) {
+      console.error("Toggle Error:", error);
+      Alert.alert("Error", "Could not update status.");
+    }
+  };
+
+  const handleDelete = (item: LostFoundItem) => {
+    Alert.alert(
+      "Delete Notice",
+      `Are you sure you want to delete "${item.title}"?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deleteItem(item.id);
+            } catch (error) {
+              console.error("Delete Error:", error);
+              Alert.alert("Error", "Could not delete item.");
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderItem = ({ item }: { item: LostFoundItem }) => {
+    const isLost = item.status === "Lost";
+
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardTopRow}>
+          <Text style={styles.itemTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <View
+            style={[
+              styles.badge,
+              isLost ? styles.lostBadge : styles.foundBadge,
+            ]}
+          >
+            <Text
+              style={[
+                styles.badgeText,
+                isLost ? styles.lostBadgeText : styles.foundBadgeText,
+              ]}
+            >
+              {item.status}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Ionicons name="location-outline" size={16} color="#64748B" />
+          <Text style={styles.metaText}>{item.location}</Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Ionicons name="call-outline" size={16} color="#64748B" />
+          <Text style={styles.metaText}>{item.contact}</Text>
+        </View>
+
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            style={styles.toggleBtn}
+            onPress={() => handleToggleStatus(item)}
+          >
+            <Ionicons
+              name={isLost ? "checkmark-circle-outline" : "help-circle-outline"}
+              size={16}
+              color="#2563EB"
+            />
+            <Text style={styles.toggleBtnText}>
+              {isLost ? "Mark as Found" : "Mark as Lost"}
+            </Text>
+          </TouchableOpacity>
+
+          <View style={styles.iconActions}>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => openEditModal(item)}
+            >
+              <Ionicons name="create-outline" size={20} color="#334155" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => handleDelete(item)}
+            >
+              <Ionicons name="trash-outline" size={20} color="#DC2626" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      {/* Fixed Top Header & Summary */}
+      <View style={styles.headerSection}>
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.headerTitle}>Campus Lost & Found</Text>
+            <Text style={styles.headerSubtitle}>Live Cloud Sync via Firebase</Text>
+          </View>
+          <TouchableOpacity style={styles.postBtn} onPress={openCreateModal}>
+            <Ionicons name="add" size={20} color="#FFFFFF" />
+            <Text style={styles.postBtnText}>Post</Text>
+          </TouchableOpacity>
+        </View>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+        <View style={styles.statsRow}>
+          <View style={[styles.statBox, styles.lostStatBox]}>
+            <Text style={[styles.statNumber, styles.lostStatText]}>
+              {lostCount}
+            </Text>
+            <Text style={styles.statLabel}>Lost Items</Text>
+          </View>
+          <View style={[styles.statBox, styles.foundStatBox]}>
+            <Text style={[styles.statNumber, styles.foundStatText]}>
+              {foundCount}
+            </Text>
+            <Text style={styles.statLabel}>Found Items</Text>
+          </View>
+        </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+        <View style={styles.filterRow}>
+          {(["All", "Lost", "Found"] as FilterOption[]).map((option) => {
+            const active = filter === option;
+            return (
+              <TouchableOpacity
+                key={option}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setFilter(option)}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && styles.filterChipTextActive,
+                  ]}
+                >
+                  {option}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Scrollable Items List */}
+      {loading ? (
+        <View style={styles.centerState}>
+          <ActivityIndicator size="large" color="#2563EB" />
+          <Text style={styles.stateText}>Syncing with Firestore...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={filteredItems}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={
+            <View style={styles.centerState}>
+              <Ionicons name="cloud-done-outline" size={52} color="#94A3B8" />
+              <Text style={styles.emptyTitle}>No items posted yet</Text>
+              <Text style={styles.stateText}>
+                Tap "+ Post" to add the first notice to Firebase.
+              </Text>
+            </View>
+          }
+        />
+      )}
+
+      {/* Create / Edit Modal */}
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {editingId ? "Edit Notice" : "Post New Notice"}
+              </Text>
+              <TouchableOpacity onPress={() => setModalVisible(false)}>
+                <Ionicons name="close" size={24} color="#334155" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.fieldLabel}>Status</Text>
+            <View style={styles.statusSelector}>
+              <TouchableOpacity
+                style={[
+                  styles.statusOption,
+                  status === "Lost" && styles.statusLostSelected,
+                ]}
+                onPress={() => setStatus("Lost")}
+              >
+                <Text
+                  style={[
+                    styles.statusOptionText,
+                    status === "Lost" && styles.statusOptionSelectedText,
+                  ]}
+                >
+                  Lost
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.statusOption,
+                  status === "Found" && styles.statusFoundSelected,
+                ]}
+                onPress={() => setStatus("Found")}
+              >
+                <Text
+                  style={[
+                    styles.statusOptionText,
+                    status === "Found" && styles.statusOptionSelectedText,
+                  ]}
+                >
+                  Found
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.fieldLabel}>Item Name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g., Black MSI laptop with the lap bag."
+              value={title}
+              onChangeText={setTitle}
+            />
+
+            <Text style={styles.fieldLabel}>Location</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g., Base Canteen"
+              value={location}
+              onChangeText={setLocation}
+            />
+
+            <Text style={styles.fieldLabel}>Contact Number</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g., 0703053465"
+              keyboardType="phone-pad"
+              value={contact}
+              onChangeText={setContact}
+            />
+
+            <TouchableOpacity
+              style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
+              onPress={handleSave}
+              disabled={submitting}
+            >
+              <Text style={styles.submitBtnText}>
+                {submitting
+                  ? "Saving..."
+                  : editingId
+                  ? "Update Notice"
+                  : "Publish to Cloud"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+    backgroundColor: "#F1F5F9",
   },
-  safeArea: {
+  headerSection: {
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  headerSubtitle: {
+    fontSize: 13,
+    color: "#64748B",
+    marginTop: 2,
+  },
+  postBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#2563EB",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    gap: 4,
+  },
+  postBtnText: {
+    color: "#FFFFFF",
+    fontWeight: "600",
+    fontSize: 15,
+  },
+  statsRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 14,
+  },
+  statBox: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  lostStatBox: {
+    backgroundColor: "#FEF2F2",
+  },
+  foundStatBox: {
+    backgroundColor: "#F0FDF4",
+  },
+  statNumber: {
+    fontSize: 22,
+    fontWeight: "700",
+  },
+  lostStatText: {
+    color: "#DC2626",
+  },
+  foundStatText: {
+    color: "#16A34A",
+  },
+  statLabel: {
+    fontSize: 13,
+    color: "#475569",
+    marginTop: 2,
+  },
+  filterRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 14,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "#E2E8F0",
+  },
+  filterChipActive: {
+    backgroundColor: "#0F172A",
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  filterChipTextActive: {
+    color: "#FFFFFF",
+  },
+  listContent: {
+    padding: 16,
+    gap: 12,
+    flexGrow: 1,
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  cardTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: 10,
+    marginBottom: 8,
+  },
+  itemTitle: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0F172A",
   },
-  title: {
-    textAlign: 'center',
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
-  code: {
-    textTransform: 'uppercase',
+  lostBadge: {
+    backgroundColor: "#FEE2E2",
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  foundBadge: {
+    backgroundColor: "#DCFCE7",
+  },
+  badgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  lostBadgeText: {
+    color: "#DC2626",
+  },
+  foundBadgeText: {
+    color: "#16A34A",
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  metaText: {
+    fontSize: 14,
+    color: "#475569",
+  },
+  cardActions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  toggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#EFF6FF",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  toggleBtnText: {
+    color: "#2563EB",
+    fontWeight: "600",
+    fontSize: 13,
+  },
+  iconActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  iconBtn: {
+    padding: 6,
+  },
+  centerState: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#334155",
+    marginTop: 10,
+  },
+  stateText: {
+    fontSize: 14,
+    color: "#64748B",
+    marginTop: 4,
+    textAlign: "center",
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  statusSelector: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  statusOption: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    alignItems: "center",
+  },
+  statusLostSelected: {
+    backgroundColor: "#DC2626",
+    borderColor: "#DC2626",
+  },
+  statusFoundSelected: {
+    backgroundColor: "#16A34A",
+    borderColor: "#16A34A",
+  },
+  statusOptionText: {
+    fontWeight: "600",
+    color: "#334155",
+  },
+  statusOptionSelectedText: {
+    color: "#FFFFFF",
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: "#0F172A",
+    backgroundColor: "#F8FAFC",
+  },
+  submitBtn: {
+    marginTop: 18,
+    backgroundColor: "#2563EB",
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  submitBtnText: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+    fontSize: 15,
   },
 });
