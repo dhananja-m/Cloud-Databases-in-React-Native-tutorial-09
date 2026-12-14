@@ -1,56 +1,49 @@
-# Welcome to your Expo app 👋
+# CampusLostAndFound
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A React Native (Expo) mobile application built for **Practical Tutorial 09: Cloud Databases in React Native** (Department of Statistics & Computer Science, University of Kelaniya)[cite: 1]. The app connects to **Firebase Cloud Firestore** using the Firebase Modular Web SDK to provide real-time lost and found item notices across devices[cite: 1].
 
-## Get started
+## Features
 
-1. Install dependencies
+* **Real-Time Cloud Sync (`onSnapshot`)**: Automatically synchronizes lost and found items with Firestore so additions, edits, status changes, and deletions appear immediately without manual refresh[cite: 1, 10, 12].
+* **Live Summary Dashboard**: Displays real-time counts of **Lost Items** and **Found Items** in a fixed top header[cite: 13, 18].
+* **Status Filtering**: Filter notices by **All**, **Lost**, or **Found**[cite: 13].
+* **Full CRUD Operations**:
+  * **Create**: Add new lost or found notices with item title, location, contact number, and status (`addDoc` with `serverTimestamp`)[cite: 9, 11].
+  * **Read**: Stream ordered notices (`orderBy("createdAt", "desc")`) from the `lost_items` collection[cite: 11].
+  * **Update**: Edit existing notices in a modal (`Edit Notice`) or quickly toggle status between **Lost** and **Found** (`updateDoc`)[cite: 12, 13, 18].
+  * **Delete**: Remove notices with a confirmation alert (`deleteDoc`)[cite: 12, 13, 18].
 
+## Project Structure
+
+```text
+CampusLostAndFound/
+├── app/ (or src/app/)
+│   ├── _layout.tsx
+│   └── index.tsx
+├── config/
+│   └── firebaseConfig.ts
+├── services/
+│   └── itemService.ts
+├── Output_Screens/
+├── package.json
+└── app.json
+```
+
+## Setup & Running Locally
+
+1. **Install dependencies**:
    ```bash
-   npm install
+   npx expo install firebase @expo/vector-icons
    ```
-
-2. Start the app
-
+2. **Configure Firebase**:
+   * Create a Firebase project and enable **Cloud Firestore** (test mode for lab development)[cite: 3, 5, 6].
+   * Register a **Web** app in Firebase Console and add your `firebaseConfig` values to `config/firebaseConfig.ts`[cite: 6, 7, 8, 9].
+3. **Start the Expo server**:
    ```bash
    npx expo start
    ```
+   Open the app in **Expo Go** on an emulator or physical device[cite: 1].
 
-In the output, you'll find options to open the app in a
+## Output Screenshots
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Application and Firestore database screenshots are saved in the `Output_Screens/` directory[cite: 18, 21].
